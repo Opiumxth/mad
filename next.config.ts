@@ -7,6 +7,7 @@ initOpenNextCloudflareForDev();
 const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  agentRules: false, // sin AGENTS.md generado: el repo es público
   trailingSlash: false,
   images: {
     // Imágenes propias ya optimizadas en WebP por scripts/imagenes.mjs (sin servicio de imágenes en la nube).

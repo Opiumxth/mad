@@ -1,56 +1,21 @@
 'use client';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { RUBROS, NECESIDADES, type PaginaCopy, type Rubro } from '../data/paginas';
+import { SITE_KEY, enviarLead, useTurnstile } from '../lib/lead-cliente';
+import { normalizarWhatsApp } from '../lib/whatsapp';
 import './formulario.css';
-
-// Clave pública de Turnstile. Por defecto, la de PRUEBA (siempre aprueba). Ver .env.example.
-const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '1x00000000000000000000AA';
 
 type Errores = Record<string, string>;
 // Estados del envío: vacío (ninguno) → revisar (datos por corregir) → enviando → enviado | red | servidor
 type Estado = { tipo: 'ninguno' | 'revisar' | 'enviando' | 'enviado' | 'red' | 'servidor'; msg: string };
 const SIN_ESTADO: Estado = { tipo: 'ninguno', msg: '' };
 
-type TurnstileApi = { render: (el: HTMLElement, o: Record<string, unknown>) => string; reset: (id?: string) => void };
-const ts = () => (window as unknown as { turnstile?: TurnstileApi }).turnstile;
-
-// Celular de Perú: 9 dígitos que empiezan en 9, con o sin +51
-function normalizarWhatsApp(v: string): string | null {
-  let d = v.replace(/\D/g, '');
-  if (d.length === 11 && d.startsWith('51')) d = d.slice(2);
-  return /^9\d{8}$/.test(d) ? '+51' + d : null;
-}
-
 export default function Formulario({ copy, rubroInicial }: { copy: PaginaCopy['form']; rubroInicial: Rubro | null }) {
   const form = useRef<HTMLFormElement>(null);
-  const widgetEl = useRef<HTMLDivElement>(null);
-  const widgetId = useRef<string | undefined>(undefined);
+  const { widgetEl, reiniciar } = useTurnstile(form);
   const [errores, setErrores] = useState<Errores>({});
   const [estado, setEstado] = useState<Estado>(SIN_ESTADO);
   const enviando = estado.tipo === 'enviando' || estado.tipo === 'enviado';
-
-  // ---- Turnstile: se carga solo cuando el formulario está cerca de la pantalla (600 px) ----
-  useEffect(() => {
-    const el = form.current;
-    if (!el) return;
-    function cargarTurnstile() {
-      if (document.getElementById('ts-script')) return;
-      const s = document.createElement('script');
-      s.id = 'ts-script';
-      s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-      s.async = true;
-      s.onload = () => {
-        const t = ts();
-        if (t && widgetEl.current) widgetId.current = t.render(widgetEl.current, { sitekey: SITE_KEY, theme: 'light', language: 'es' });
-      };
-      document.head.appendChild(s);
-    }
-    const io = new IntersectionObserver((es, obs) => {
-      if (es.some((e) => e.isIntersecting)) { cargarTurnstile(); obs.disconnect(); }
-    }, { rootMargin: '600px' });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
 
   const ponerError = (n: string, msg: string) => setErrores((e) => ({ ...e, [n]: msg }));
 
@@ -96,28 +61,25 @@ export default function Formulario({ copy, rubroInicial }: { copy: PaginaCopy['f
       turnstile: token,
     };
     setEstado({ tipo: 'enviando', msg: 'Enviando tus datos…' });
-    let r: Response;
-    try {
-      r = await fetch('/api/lead', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(datos) });
-    } catch {
+    const r = await enviarLead(datos);
+    if (r.tipo === 'red') {
       // Sin conexión: la petición no llegó al servidor, así que la verificación sigue vigente y se puede reintentar tal cual.
       setEstado({ tipo: 'red', msg: 'No hay conexión. Tus datos siguen aquí: revisa tu internet y toca "Reintentar". También puedes escribirnos por WhatsApp.' });
       return;
     }
-    const j = (await r.json().catch(() => ({}))) as { ok?: boolean; campo?: string; error?: string };
-    if (r.ok && j.ok) {
+    if (r.tipo === 'ok') {
       setEstado({ tipo: 'enviado', msg: 'Listo, recibimos tus datos. Te llevamos a la página de confirmación…' });
       location.href = '/gracias';
       return;
     }
     // El servidor respondió (la verificación ya se usó): se pide una nueva.
-    ts()?.reset(widgetId.current);
-    if (j.campo) {
-      ponerError(j.campo, j.error ?? 'Revisa este dato.');
+    reiniciar();
+    if (r.campo) {
+      ponerError(r.campo, r.error ?? 'Revisa este dato.');
       setEstado({ tipo: 'revisar', msg: 'Falta corregir 1 dato. Revisa el campo marcado.' });
-      form.current?.querySelector<HTMLElement>(`[data-campo="${j.campo}"] input`)?.focus();
+      form.current?.querySelector<HTMLElement>(`[data-campo="${r.campo}"] input`)?.focus();
     } else {
-      setEstado({ tipo: 'servidor', msg: j.error ?? 'No pudimos enviar tus datos. Inténtalo otra vez o escríbenos por WhatsApp.' });
+      setEstado({ tipo: 'servidor', msg: r.error ?? 'No pudimos enviar tus datos. Inténtalo otra vez o escríbenos por WhatsApp.' });
     }
   }
 

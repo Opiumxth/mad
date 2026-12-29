@@ -3,8 +3,12 @@
 CREATE TABLE IF NOT EXISTS leads (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
   created_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  rubro        TEXT    NOT NULL,
-  necesidad    TEXT    NOT NULL,
+  formulario   TEXT    NOT NULL CHECK (formulario IN ('demo', 'proyecto')), -- demo = /salones · proyecto = /book
+  rubro        TEXT,
+  necesidad    TEXT,
+  nombre       TEXT,
+  presupuesto  TEXT,
+  descripcion  TEXT,
   negocio      TEXT    NOT NULL,
   whatsapp     TEXT    NOT NULL,
   consentimiento INTEGER NOT NULL CHECK (consentimiento = 1),

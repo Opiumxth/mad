@@ -10,6 +10,10 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
+  // Base de leads (esquema en db/schema.sql)
+  "d1_databases": [
+    { "binding": "DB", "database_name": "mad-leads", "database_id": "9996a093-5448-4e74-b79a-4220c9ab9cc0" }
+  ],
   "observability": { "enabled": true },
   "vars": {
     // Orígenes permitidos para POST /api/lead
